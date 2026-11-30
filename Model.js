@@ -143,20 +143,14 @@ function translateZoomUrl(url) {
   return pwd ? join + "?pwd=" + pwd : join
 }
 
+// Translation happens only for a handler that asked for it. Rewriting a
+// zoommtg:// URL with no handler configured would still steal the meeting
+// from the native client on the fallback path, which never reaches QML.
 function translateUrls(urls, handler) {
   var list = urls || []
-  if (!handler || handler.translate !== "zoom") {
-    // Still rewrite a Zoom protocol URL if we are the mime handler but no
-    // handler config claimed the scheme — otherwise the chosen browser is
-    // handed zoommtg:// and shows a dead tab.
-    var out = []
-    for (var i = 0; i < list.length; i++) {
-      out.push(isZoomScheme(schemeOf(list[i])) ? translateZoomUrl(list[i]) : list[i])
-    }
-    return out
-  }
+  if (!handler || handler.translate !== "zoom") return list.slice()
   var translated = []
-  for (var u = 0; u < list.length; u++) translated.push(translateZoomUrl(list[u]))
+  for (var i = 0; i < list.length; i++) translated.push(translateZoomUrl(list[i]))
   return translated
 }
 
@@ -237,19 +231,11 @@ function parseHandler(raw) {
   }
 }
 
-// Claimed out of the box so a Zoom protocol link is a profile choice rather
-// than a dead tab, even before anyone has written a config file. An explicit
-// `"handlers": []` turns it off.
+// Nothing is claimed until someone writes a handler. A built-in Zoom handler
+// would open every zoom.us meeting as a Chromium app, and --set-default would
+// take zoommtg:// and zoomus:// away from the native client.
 function defaultHandlers() {
-  var zoom = parseHandler({
-    id: "zoom",
-    schemes: ["zoommtg", "zoomus"],
-    label: "Zoom",
-    launch: "app",
-    translate: "zoom",
-    entryIds: []
-  })
-  return zoom ? [zoom] : []
+  return []
 }
 
 function parseHandlers(raw) {
@@ -301,7 +287,7 @@ function serializeConfig(config) {
 
 // Rebuild a config while keeping the fields the caller did not mention.
 // QML writes rules and settings independently; without this, a rule edit
-// would drop the Zoom handler the next time the file was saved.
+// would drop a configured handler the next time the file was saved.
 function copyConfig(config, patch) {
   var next = patch && isObject(patch) ? patch : {}
   var payload = {
@@ -369,7 +355,6 @@ function matchHandler(handlers, url) {
 // pin the marketing site. The handler id is the host in that case.
 function rankingHost(url, handler) {
   if (handler && handler.id) return handler.id
-  if (isZoomScheme(schemeOf(url))) return "zoom"
   return hostOf(url)
 }
 

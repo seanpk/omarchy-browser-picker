@@ -214,19 +214,22 @@ an `--app` window, not a tab.
 
 `id` is the ranking and rules host, so "always open Zoom here" never
 collides with `https://zoom.us`. `entryIds` restricts the list; omit it to
-offer every Chromium profile. The Zoom handler is built in — an explicit
-`"handlers": []` turns it off. `--set-default` also claims the schemes, so
-clicked Zoom links come here instead of a single Zoom desktop file.
+offer every Chromium profile. Homepage and support links on `zoom.us` stay
+on the normal list. The list starts empty, so Zoom links keep going where
+they go today, including to the native client, until a handler is written
+down. Run `--set-default` again after adding the handler. It claims only
+the schemes a handler lists, so `zoommtg://` and `zoomus://` move here and
+the native client stops receiving them. Taking the handler back out and
+running `--set-default` again releases those schemes.
 
 ## When the shell is down
 
 The default browser is the worst thing to have broken, so there is a second
 path. If `omarchy-shell` does not answer, the picker falls back to `fzf` in a
-floating `foot` window: no ranking, no rules, no learning. Handlers still
-filter the list and launch with `--app`, because a Zoom link that opens as a
-dead `zoommtg://` tab is worse than an unranked menu. Links keep opening
-through a shell crash, a restart, or a login where the shell has not come
-up yet.
+floating `foot` window: no ranking, no rules, no learning. A handler still
+applies there, because that path never reaches QML, and a link with no
+handler is left untouched. Links keep opening through a shell crash, a
+restart, or a login where the shell has not come up yet.
 
 ## How it works
 
@@ -235,8 +238,8 @@ deliberately thin. It hands the request to the plugin over shell IPC and
 launches whatever comes back. Every decision — rules, ranking, learning —
 happens in `Picker.qml`, so there is one implementation of each rather than one
 in QML and another in bash. Handler launch is the exception: the fallback has
-to rewrite a Zoom URL and pass `--app` itself, because that path never
-reaches QML.
+to rewrite a Zoom URL and pass `--app` itself when a handler is configured,
+because that path never reaches QML.
 
 The reply crosses back as a ready-to-run argv, NUL-separated, rather than a
 name to be re-resolved. A profile called `He said "hi"` or `a; rm -rf ~`
@@ -256,7 +259,8 @@ passes straight through while the plugin exists. On the first link after
 removal the wrapper restores whichever browser was the default before the
 picker took over, and opens that link there. With no previous default on
 record it takes itself out of `mimeapps.list`, so the link goes to the next
-browser in line. If a link ever comes straight back to the wrapper, it stops
+browser in line. Scheme claims from a handler are released the same way.
+If a link ever comes straight back to the wrapper, it stops
 with a notification instead of looping.
 
 Rules and rankings are left behind. To remove everything:
@@ -274,6 +278,7 @@ rm -rf ~/.config/omarchy/browser-picker.json \
 node test/test_model.js
 bash test/test_scan.sh
 bash test/test_set_default.sh
+bash test/test_fallback_handlers.sh
 omarchy plugin validate .
 qmllint -I /usr/share/omarchy/shell -I . *.qml
 omarchy restart shell

@@ -131,10 +131,8 @@ Item {
 
   // Decide whether this request needs a human at all.
   function resolve() {
-    // Handlers live in the config file. Resolving against the in-memory
-    // default would show every Chromium profile for a Zoom link, then
-    // replace the list once the real entryIds landed — a flicker, and a
-    // wrong auto-open if a rule matched the default host.
+    // Handlers live in the config file. Resolving before it has loaded
+    // would use an empty list, then change once the real handlers landed.
     if (!configLoaded) return
     if (entries.length === 0) return
     var rule = host ? Model.matchRule(config.rules, host) : null

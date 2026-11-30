@@ -361,6 +361,15 @@ test("a typed query outranks the generic pin", () => {
 
 // -------------------------------------------------------- scheme handlers
 
+const ZOOM_HANDLER = {
+  id: "zoom",
+  schemes: ["zoommtg", "zoomus"],
+  label: "Zoom",
+  launch: "app",
+  translate: "zoom"
+}
+
+
 test("schemeOf reads a URI scheme and rejects host:port", () => {
   assert.equal(M.schemeOf("zoommtg://zoom.us/join?confno=1"), "zoommtg")
   assert.equal(M.schemeOf("ZOOMUS://zoom.us/join"), "zoomus")
@@ -401,39 +410,61 @@ test("regional https join links are Zoom meetings, the homepage is not", () => {
   )
 })
 
-test("a missing handlers key still claims Zoom protocol links", () => {
-  const config = M.parseConfig("{}")
-  assert.equal(config.handlers.length, 1)
-  assert.equal(config.handlers[0].id, "zoom")
-  assert.deepEqual(config.handlers[0].schemes, ["zoommtg", "zoomus"])
-  assert.equal(config.handlers[0].launch, "app")
-  assert.equal(config.handlers[0].translate, "zoom")
+test("handlers are off until one is written down", () => {
+  assert.deepEqual(M.defaultHandlers(), [])
+  assert.equal(M.parseConfig("{}").handlers.length, 0)
+  assert.equal(M.parseConfig("").handlers.length, 0)
+  assert.equal(M.parseConfig(JSON.stringify({ handlers: [] })).handlers.length, 0)
+  const written = JSON.parse(M.serializeConfig(M.parseConfig("{}")))
+  assert.deepEqual(written.handlers, [])
 })
 
-test("an explicit empty handlers list turns the default off", () => {
-  const config = M.parseConfig(JSON.stringify({ handlers: [] }))
-  assert.equal(config.handlers.length, 0)
-})
-
-test("copyConfig keeps handlers when only the rules change", () => {
+test("a configured Zoom handler is kept, and a rule edit does not drop it", () => {
   const config = M.parseConfig(JSON.stringify({
     handlers: [{ id: "zoom", schemes: ["zoommtg"], launch: "app", entryIds: ["chromium:Profile 1"] }]
   }))
+  assert.equal(config.handlers[0].translate, "zoom")
   const next = M.copyConfig(config, { rules: [{ pattern: "zoom", entryId: "chromium:Profile 1" }] })
   assert.equal(next.handlers[0].entryIds[0], "chromium:Profile 1")
   assert.equal(next.rules[0].pattern, "zoom")
+  const settings = M.copyConfig(config, { settings: M.parseSettings({ newWindow: true }) })
+  assert.equal(settings.handlers[0].id, "zoom")
+  assert.equal(settings.settings.newWindow, true)
 })
 
-test("prepareRequest translates Zoom and ranks against the handler id", () => {
-  const config = M.parseConfig("")
+test("with no handler, a Zoom URL is left alone", () => {
   const prepared = M.prepareRequest(
     ["zoommtg://zoom.us/join?confno=123&pwd=ab"],
-    config.handlers
+    M.parseConfig("").handlers
+  )
+  assert.equal(prepared.handler, null)
+  assert.equal(prepared.urls[0], "zoommtg://zoom.us/join?confno=123&pwd=ab")
+  assert.equal(prepared.host, "zoom.us")
+  const join = M.prepareRequest(
+    ["https://us02web.zoom.us/j/82255158777?pwd=abc"],
+    []
+  )
+  assert.equal(join.handler, null)
+  assert.equal(join.urls[0], "https://us02web.zoom.us/j/82255158777?pwd=abc")
+  assert.equal(join.host, "us02web.zoom.us")
+})
+
+test("a configured handler translates Zoom and ranks against its id", () => {
+  const prepared = M.prepareRequest(
+    ["zoommtg://zoom.us/join?confno=123&pwd=ab"],
+    [ZOOM_HANDLER]
   )
   assert.equal(prepared.handler.id, "zoom")
   assert.equal(prepared.urls[0], "https://app.zoom.us/wc/join/123?pwd=ab")
   assert.equal(prepared.host, "zoom")
   assert.notEqual(prepared.host, "zoom.us")
+  const join = M.prepareRequest(
+    ["https://us02web.zoom.us/j/82255158777?pwd=abc"],
+    M.parseConfig(JSON.stringify({ handlers: [ZOOM_HANDLER] })).handlers
+  )
+  assert.equal(join.handler.id, "zoom")
+  assert.equal(join.host, "zoom")
+  assert.equal(join.urls[0], "https://app.zoom.us/wc/join/82255158777?pwd=abc")
 })
 
 test("https links are unchanged and still use the real host", () => {
@@ -441,16 +472,6 @@ test("https links are unchanged and still use the real host", () => {
   assert.equal(prepared.handler, null)
   assert.equal(prepared.urls[0], "https://github.com/x")
   assert.equal(prepared.host, "github.com")
-})
-
-test("an https Zoom join link uses the Zoom handler, not the site host", () => {
-  const prepared = M.prepareRequest(
-    ["https://us02web.zoom.us/j/82255158777?pwd=abc"],
-    M.parseConfig("").handlers
-  )
-  assert.equal(prepared.handler.id, "zoom")
-  assert.equal(prepared.host, "zoom")
-  assert.equal(prepared.urls[0], "https://app.zoom.us/wc/join/82255158777?pwd=abc")
 })
 
 test("entriesForHandler keeps the named Chromium profiles and relabels them", () => {
